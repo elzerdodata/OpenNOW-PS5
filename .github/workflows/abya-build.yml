@@ -1,0 +1,38 @@
+name: PS5 ABYA experimental build
+
+on:
+  push:
+    branches: [feature/abya-qr]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-gpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Build native PS5 GPU application
+        run: bash tools/gpu/build-local.sh
+      - name: Validate outputs and record checksums
+        run: |
+          set -euo pipefail
+          test -s build/eboot.elf
+          test -s dist/PPSA99082/eboot.bin
+          test -s dist/PPSA99082.zip
+          test -s dist/manifest.json
+          readelf -h build/eboot.elf
+          mkdir -p ci-output
+          cp build/eboot.elf ci-output/OpenNOW-ABYA.elf
+          cp dist/PPSA99082.zip ci-output/OpenNOW-ABYA-PPSA99082.zip
+          cp dist/manifest.json ci-output/manifest.json
+          (cd ci-output && sha256sum OpenNOW-ABYA.elf OpenNOW-ABYA-PPSA99082.zip manifest.json > SHA256SUMS)
+      - name: Upload experimental PS5 build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OpenNOW-PS5-ABYA-experimental
+          path: ci-output/
+          if-no-files-found: error
+          retention-days: 14
