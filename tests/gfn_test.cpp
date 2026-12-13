@@ -30,7 +30,37 @@ std::string jwt(const std::string& payload) {
     if (count) result += alphabet[(bits << (6-count)) & 63];
     return result + ".signature";
 }
+struct AllianceFake {
+    const char* directory;
+    unsigned calls=0;
+    static opennow::Response request(void* p,const char* method,const char* url,const char* body,const char* bearer,const char*) {
+        auto& f=*static_cast<AllianceFake*>(p);
+        const char* reply=nullptr;
+        switch(f.calls++) {
+        case 0: assert(!std::strcmp(method,"GET") && std::strstr(url,"/v1/serviceUrls") && !bearer); reply=f.directory; break;
+        case 1: assert(!std::strcmp(method,"POST") && std::strstr(url,"/device/authorize") && std::strstr(body,"idp_id=fixture%2Bpartner")); reply=challenge; break;
+        case 2: assert(std::strstr(url,"/token")); reply=R"({"access_token":"test-token"})"; break;
+        case 3: assert(std::strstr(url,"/userinfo")); reply=R"({"sub":"test-user"})"; break;
+        case 4: assert(std::strstr(url,"/client_token")); return {404,nullptr,0,nullptr};
+        default: assert(false); return {};
+        }
+        return {200,const_cast<char*>(reply),std::strlen(reply),nullptr};
+    }
+};
+static void allianceTests() {
+    const char* directory=R"({"gfnServiceInfo":{"gfnServiceEndpoints":[{"loginProviderCode":"NVIDIA","idpId":"global"},{"loginProviderCode":"ABYA","idpId":"fixture+partner"}]}})";
+    AllianceFake f{directory}; opennow::Login login(AllianceFake::request,&f);
+    login.begin("device",100,true);
+    assert(login.view().state==opennow::State::waiting && login.view().abya && f.calls==2);
+    assert(std::strstr(login.view().qrUrl,"TEST-CODE"));
+    login.tick(105);
+    assert(login.view().state==opennow::State::authenticated && login.view().abya && f.calls==5);
+    AllianceFake missing{R"({"gfnServiceInfo":{"gfnServiceEndpoints":[]}})"};
+    opennow::Login failed(AllianceFake::request,&missing);failed.begin("device",100,true);
+    assert(failed.view().state==opennow::State::failed && missing.calls==1 && !*failed.view().qrUrl);
+}
 int main() {
+    allianceTests();
     using opennow::State;
     char out[64]; assert(opennow::encodeForm("a& b+",out,sizeof(out))); assert(std::strcmp(out,"a%26%20b%2B")==0);
     assert(!opennow::encodeForm("long",out,3));

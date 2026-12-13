@@ -1555,7 +1555,7 @@ void signIn(Canvas& c, const Model& m) {
     const bool failed=v.state==State::failed||v.state==State::denied||v.state==State::expired;
     screenBase(c,shell);
     pageLayer(c,m);
-    const char* tag=waiting?"Sign in with NVIDIA":!failed?"Sign in":v.state==State::expired?"Code expired":v.state==State::denied?"Sign-in declined":"Sign-in problem";
+    const char* tag=waiting?(v.abya?"Sign in with ABYA":"Sign in with NVIDIA"):!failed?"Sign in":v.state==State::expired?"Code expired":v.state==State::denied?"Sign-in declined":"Sign-in problem";
     eyebrow(c,120,217,tag,failed?coral:accent,16);
     const char* head=waiting?"Scan the code with your phone":requesting?"Contacting NVIDIA\xE2\x80\xA6":failed?"Sign-in didn\xE2\x80\x99t finish":"Bring your games to the big screen.";
     const unsigned lines=drawWrapped(c,Face::black,64,120,250,90,head,880,2,face);
@@ -1582,9 +1582,13 @@ void signIn(Canvas& c, const Model& m) {
             x+=cell+10;
         }
     } else {
-        const Button start{Glyph::cross,failed?"Try again":"Sign in with NVIDIA",true};
+        const Button start{Glyph::cross,"Sign in with NVIDIA",true};
         actionButton(c,start,120,668,72,640,22,34,!requesting);
-        if(!requesting)focusRing(c,m,0,120,668,640,72,26);
+        if(!requesting) {
+            focusRing(c,m,0,120,668,640,72,26);
+            const Button partner{Glyph::square,"Sign in with ABYA (LATAM)",true};
+            actionButton(c,partner,120,750,72,640,22,34,true);
+        }
     }
     char status[96];
     Color tone=muted;
@@ -1607,10 +1611,10 @@ void signIn(Canvas& c, const Model& m) {
         labelCenter(c,Face::black,19,1520,558,requesting?"Getting a code\xE2\x80\xA6":"Ready when you are",faceText);
     }
     labelCenter(c,Face::black,22,1520,708,"Scan with your phone",face);
-    labelCenter(c,Face::semibold,16,1520,754,waiting?"Opens NVIDIA sign-in with this code filled in":"A QR code appears after sign-in starts",muted);
+    labelCenter(c,Face::semibold,16,1520,754,waiting?(v.abya?"Opens ABYA sign-in with this code":"Opens NVIDIA sign-in with this code filled in"):"A QR code appears after sign-in starts",muted);
     const Hint left[]={v.canSignOut?Hint{Glyph::circle,"Sign out"}:closeAppHint};
-    const Hint right[]={{Glyph::cross,failed?"Try again":"Sign in"}};
-    chrome(c,m,"Welcome to OpenNOW",false,left,1,right,waiting||requesting?0:1);
+    const Hint right[]={{Glyph::cross,"NVIDIA"},{Glyph::square,"ABYA"}};
+    chrome(c,m,"Welcome to OpenNOW",false,left,1,right,waiting||requesting?0:2);
 }
 
 void searchScreen(Canvas& c, const Model& m) {

@@ -18,6 +18,7 @@ struct Mock {
  const char* catalog=nullptr;const char* created=nullptr;long stopStatus=200,pollStatus=200,putStatus=200,createStatus=200;
  StreamSettings* mutateSettings=nullptr;
  const char* stopBody="{}";
+ const char* directory=nullptr;
  const char* serverInfo=R"({"requestStatus":{"statusCode":1,"serverId":"GFN-PC"},"metaData":[]})";
  const char* remote=R"({"requestStatus":{"statusCode":1},"sessions":[]})";
  const char* lookup=nullptr;
@@ -28,7 +29,7 @@ static bool trust(void* p,const char* url){auto& mock=*static_cast<Mock*>(p);moc
 static Response request(void* p,const char* method,const char* url,const char* body,const char*,const char*) {
  auto& m=*static_cast<Mock*>(p);
  m.urls.emplace_back(url);
- if(std::strstr(url,"serviceUrls"))return response(R"({"gfnServiceInfo":{"gfnServiceEndpoints":[{"idpId":"PDiAhv2kJTFeQ7WOPqiQ2tRZ7lGhR2X11dXvM4TZSxg","streamingServiceUrl":"https://test.geforcenow.com/"}]}})");
+ if(std::strstr(url,"serviceUrls"))return m.directory?response(m.directory):response(R"({"gfnServiceInfo":{"gfnServiceEndpoints":[{"idpId":"PDiAhv2kJTFeQ7WOPqiQ2tRZ7lGhR2X11dXvM4TZSxg","streamingServiceUrl":"https://test.geforcenow.com/"}]}})");
  if(std::strstr(url,"serverInfo")){auto r=response(m.serverInfo);if(auto status=m.infoStatuses.find(url);status!=m.infoStatuses.end())r.status=status->second;if(auto rtt=m.roundTrips.find(url);rtt!=m.roundTrips.end())r.roundTripMs=rtt->second;return r;}
  if(std::strstr(url,"graphql")){m.catalogBody=body;++m.graphql;
   if(!m.byCursor.empty()){auto* root=cJSON_Parse(body);std::string cursor=cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root,"variables"),"cursor")->valuestring;cJSON_Delete(root);
@@ -601,7 +602,22 @@ static void queueAdTests() {
  assert(!client.reportAd("ad-4",AdAction::start,0,nullptr,"fixture-jwt","fixture-device")&&mock.puts==puts);
  assert(client.stop("fixture-jwt","fixture-device"));
 }
+static void allianceRoutingTests() {
+ Mock m; m.directory=R"({"gfnServiceInfo":{"gfnServiceEndpoints":[{"idpId":"PDiAhv2kJTFeQ7WOPqiQ2tRZ7lGhR2X11dXvM4TZSxg","streamingServiceUrl":"https://test.geforcenow.com/"},{"loginProviderCode":"ABYA","idpId":"fixture","streamingServiceUrl":"https://partner.example.com/"}]}})";
+ Cloud client(request,&m,trust);client.selectProvider(true);client.load("fixture-jwt","fixture-device");
+ assert(client.view().state==CloudState::catalog && m.urls.size()>=2 && m.urls[1]=="https://partner.example.com/v2/serverInfo");
+ assert(!m.trusted.empty() && m.trusted[0]=="https://partner.example.com/");
+ client.selectProvider(false);m.urls.clear();client.load("fixture-jwt","fixture-device");
+ assert(m.urls.size()>=2 && m.urls[1]=="https://test.geforcenow.com/v2/serverInfo");
+ Mock missing;missing.directory=R"({"gfnServiceInfo":{"gfnServiceEndpoints":[]}})";
+ Cloud noProvider(request,&missing,trust);noProvider.selectProvider(true);noProvider.load("fixture-jwt","fixture-device");
+ assert(noProvider.view().state==CloudState::failed && missing.urls.size()==1);
+ Mock invalid;invalid.directory=R"({"gfnServiceInfo":{"gfnServiceEndpoints":[{"loginProviderCode":"ABYA","idpId":"fixture","streamingServiceUrl":"https://127.0.0.1/"}]}})";
+ Cloud blocked(request,&invalid,trust);blocked.selectProvider(true);blocked.load("fixture-jwt","fixture-device");
+ assert(blocked.view().state==CloudState::failed && invalid.urls.size()==1 && invalid.trusted.empty());
+}
 int main(){
+ allianceRoutingTests();
  regionTests();
  requestParityTests();conflictTests();retainedProfileTests();acceptedProfileTests();recoveryTests();classicRecoveryTests();progressAndCleanupTests();queueAdTests();
  {

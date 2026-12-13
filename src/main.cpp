@@ -156,7 +156,7 @@ constexpr unsigned long long touchpadNoticeUs=2500000;
 bool padConnected=false;
 char pendingSearch[128]{};
 char shownSearch[128]{};
-struct Request { int index=-1; int source=-1; int direction=1; bool hasSettings=false; opennow::StreamSettings settings{}; char region[opennow::regionNameSize]{}; unsigned regionRequest=0; };
+struct Request { int index=-1; int source=-1; int direction=1; bool hasSettings=false; opennow::StreamSettings settings{}; char region[opennow::regionNameSize]{}; unsigned regionRequest=0; bool abya=false; };
 Request pendingRequest;
 char pendingRegion[opennow::regionNameSize]{};
 bool regionPending=false;
@@ -846,9 +846,10 @@ void* worker(void*) {
             if(!*cloud.session().id) {cloud.reset();catalogLoaded=false;}
             streamAttempted=false;streamFailure[0]=0;
             opennow::View v; v.state=State::requesting;
-            std::snprintf(v.message,sizeof(v.message),"Contacting NVIDIA securely..."); publish(v);
-            if (!login.restore(id,sceKernelGetProcessTime()/1000000))
-                login.begin(id,sceKernelGetProcessTime()/1000000);
+            v.abya=request.abya;
+            std::snprintf(v.message,sizeof(v.message),request.abya?"Discovering ABYA securely...":"Contacting NVIDIA securely..."); publish(v);
+            if (!login.restore(id,sceKernelGetProcessTime()/1000000,request.abya?1:0))
+                login.begin(id,sceKernelGetProcessTime()/1000000,request.abya);
         }
         if(action==16&&request.hasSettings)store.save(OPENNOW_SETTINGS_PATH,request.settings,opennow::gpu::settingsAvailable);
         if(action==17)store.reset(OPENNOW_SETTINGS_PATH);
@@ -861,6 +862,7 @@ void* worker(void*) {
         login.tickAsync(now/1000000,opennow::Http::request,&refreshHttp);
         if(command.load()==18)continue;
         if(login.view().state==State::authenticated) {
+            cloud.selectProvider(login.view().abya);
             if(forwardPending) {
                 forwardPending=false;
                 launchSettings=store.defaults;
@@ -1598,7 +1600,9 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     } else if ((streaming||sessionOwned||cv.state==CloudState::starting||cv.state==CloudState::queued||cv.state==CloudState::ready)&&
         (data.buttons&PS5_PAD_BUTTON_OPTIONS)&&(pressed&PS5_PAD_BUTTON_TOUCH_PAD) && activeHttp) {
         activeHttp->cancelled.store(true);submit(2,{});
-    } else if (!streaming && (pressed&PS5_PAD_BUTTON_CROSS) && v.state!=State::waiting && v.state!=State::requesting && v.state!=State::authenticated) submit(1,{});
+    } else if (!streaming && screen==Screen::signIn && (pressed&(PS5_PAD_BUTTON_CROSS|PS5_PAD_BUTTON_SQUARE)) && v.state!=State::waiting && v.state!=State::requesting && v.state!=State::authenticated) {
+        Request request;request.abya=(pressed&PS5_PAD_BUTTON_SQUARE)!=0;submit(1,request);
+    }
     if(v.state==State::authenticated&&!streaming&&!sessionOwned&&pressed) {
         if(screen==Screen::streamEnded) {
             if((pressed&PS5_PAD_BUTTON_CROSS)&&hasLastLaunch)submit(5,lastLaunch);

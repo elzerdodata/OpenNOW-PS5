@@ -203,7 +203,8 @@ void Login::erase() noexcept {
     serviceJwt_ = false; restoring_ = false;
 }
 void Login::fail(const char* message, State state) noexcept {
-    erase(); view_ = {}; view_.state = state;
+    const bool abya = view_.abya;
+    erase(); view_ = {}; view_.state = state; view_.abya = abya;
     std::snprintf(view_.message, sizeof(view_.message), "%s", message);
 }
 void Login::cancel() noexcept {
@@ -213,14 +214,36 @@ void Login::cancel() noexcept {
         "Could not remove saved login. Try signing out again", State::cancelled);
     view_.canSignOut = !removed;
 }
-void Login::begin(const char* deviceId, std::uint64_t now) noexcept {
+void Login::begin(const char* deviceId, std::uint64_t now, bool abya) noexcept {
     stopAsync(); now_ = now;
-    erase(); view_ = {}; view_.state = State::requesting;
+    erase(); view_ = {}; view_.state = State::requesting; view_.abya = abya;
+    // Distinct magic preserves existing NVIDIA account files without changing the on-disk layout.
+    std::memcpy(session_.magic,abya?"ONABYA1":"ONAUTH1",8);
     if (!copy(session_.deviceId,deviceId)) { fail("Invalid device identity"); return; }
     char id[256];
     if (!encodeForm(deviceId,id,sizeof(id)) || !deviceId[0]) { fail("Invalid device identity"); return; }
-    char body[1024];
-    std::snprintf(body,sizeof(body),"client_id=%s&scope=openid%%20consent%%20email%%20tk_client%%20age&device_id=%s&display_name=OpenNOW%%20PS5&idp_id=%s",clientId,id,providerId);
+    char selectedId[256];
+    if (abya) {
+        const auto discovery = request_(context_,"GET","https://pcs.geforcenow.com/v1/serviceUrls",nullptr,nullptr,nullptr);
+        if (discovery.error || discovery.status != 200) { fail("Could not discover ABYA. Try again"); return; }
+        Json providers(discovery);
+        const auto* info = cJSON_GetObjectItemCaseSensitive(providers.value,"gfnServiceInfo");
+        const auto* endpoints = cJSON_GetObjectItemCaseSensitive(info,"gfnServiceEndpoints");
+        const cJSON* entry;
+        bool found = false;
+        cJSON_ArrayForEach(entry,endpoints) {
+            if (std::strcmp(string(const_cast<cJSON*>(entry),"loginProviderCode"),"ABYA")) continue;
+            if (found || !copy(selectedId,string(const_cast<cJSON*>(entry),"idpId"))) {
+                fail("Invalid or ambiguous ABYA provider"); return;
+            }
+            found = true;
+        }
+        if (!found) { fail("ABYA is not listed by GeForce NOW"); return; }
+    } else copy(selectedId,providerId);
+    char encodedProvider[768], body[1536];
+    if (!encodeForm(selectedId,encodedProvider,sizeof(encodedProvider))) { fail("Invalid login provider"); return; }
+    const int length = std::snprintf(body,sizeof(body),"client_id=%s&scope=openid%%20consent%%20email%%20tk_client%%20age&device_id=%s&display_name=OpenNOW%%20PS5&idp_id=%s",clientId,id,encodedProvider);
+    if (length < 0 || static_cast<std::size_t>(length) >= sizeof(body)) { fail("Login request too long"); return; }
     auto r = request_(context_,"POST","https://login.nvidia.com/device/authorize",body,nullptr,deviceId);
     if (r.error) { fail(r.error); return; }
     if (r.status != 200) { char msg[128]; std::snprintf(msg,sizeof(msg),"NVIDIA authorization returned HTTP %ld",r.status); fail(msg); return; }
@@ -312,6 +335,7 @@ void Login::authenticated(std::uint64_t now) noexcept {
     secureErase(deviceCode_,sizeof(deviceCode_));
     const bool saved = view_.sessionSaved;
     view_ = {}; view_.profileVerified = true; view_.sessionSaved = saved;
+    view_.abya = !std::memcmp(session_.magic,"ONABYA1",8);
     if (!serviceValid(now)) {
         restoring_ = true; view_.state = State::requesting; refreshAt_ = nextPoll_ = now + 30;
         view_.canSignOut = true;
@@ -435,7 +459,7 @@ bool Login::forget() noexcept {
     return accountFile::syncParent(sessionPath_);
 }
 
-bool Login::restore(char (&deviceId)[37], std::uint64_t now) noexcept {
+bool Login::restore(char (&deviceId)[37], std::uint64_t now, int expectedProvider) noexcept {
     stopAsync(); now_ = now;
     if (!sessionPath_) return false;
     const int fd = accountFile::open(sessionPath_,O_RDONLY|O_NOFOLLOW);
@@ -450,7 +474,9 @@ bool Login::restore(char (&deviceId)[37], std::uint64_t now) noexcept {
     }
     char extra; const bool exact = accountFile::read(fd,&extra,1) == 0;
     accountFile::close(fd);
-    bool valid = offset == sizeof(session_) && exact && !std::memcmp(session_.magic,"ONAUTH1",8);
+    const bool abya = !std::memcmp(session_.magic,"ONABYA1",8);
+    bool valid = offset == sizeof(session_) && exact && (abya || !std::memcmp(session_.magic,"ONAUTH1",8));
+    if (expectedProvider >= 0 && abya != (expectedProvider == 1)) valid = false;
     for (const auto& field : {std::pair<const char*,std::size_t>{session_.deviceId,sizeof(session_.deviceId)},
         {session_.accessToken,sizeof(session_.accessToken)}, {session_.idToken,sizeof(session_.idToken)},
         {session_.refreshToken,sizeof(session_.refreshToken)}, {session_.clientToken,sizeof(session_.clientToken)},
@@ -463,7 +489,7 @@ bool Login::restore(char (&deviceId)[37], std::uint64_t now) noexcept {
     serviceJwt_ = expiry.has_value(); serviceWallExpiry_ = expiry.value_or(0);
     const auto wall = wallTime();
     serviceExpiresAt_ = serviceJwt_ ? now + (serviceWallExpiry_ > wall ? serviceWallExpiry_-wall : 0) : now + 3600;
-    view_ = {}; view_.state = State::requesting; restoring_ = true;
+    view_ = {}; view_.state = State::requesting; view_.abya = abya; restoring_ = true;
     view_.canSignOut = true;
     copy(view_.message,"Restoring saved NVIDIA login...");
     refresh(now);

@@ -387,6 +387,13 @@ void Cloud::reset() noexcept {
     for(auto& cursor:browseCursors_)cursor[0]=0;
     for(auto& cursor:libraryCursors_)cursor[0]=0;
 }
+void Cloud::selectProvider(bool abya) noexcept {
+    if (abya_ == abya) return;
+    reset();
+    network_ = {};
+    for (auto& origin : regionOrigins_) origin[0] = 0;
+    abya_ = abya;
+}
 bool Cloud::selectRegion(const char* name) noexcept {
     if(!validRegionName(name)||*session_.id||view_.state==CloudState::starting||view_.state==CloudState::queued||view_.state==CloudState::ready)return false;
     if(std::strcmp(name,network_.preferred)) {
@@ -428,16 +435,33 @@ bool Cloud::connect(const char* jwt,const char* device,CloudView& target,bool re
     RegionList regions;
     auto r=request_(context_,"GET","https://pcs.geforcenow.com/v1/serviceUrls",nullptr,nullptr,nullptr);
     if(r.error)return failTarget(r.error);
+    if(r.status!=200)return failTarget("GeForce NOW provider discovery failed");
     {
         Json j(r);
         const cJSON* entry;cJSON_ArrayForEach(entry,obj(obj(j.p,"gfnServiceInfo"),"gfnServiceEndpoints")) {
-            if(!std::strcmp(str(entry,"idpId"),"PDiAhv2kJTFeQ7WOPqiQ2tRZ7lGhR2X11dXvM4TZSxg")) {
-                if(trustedCloudUrl(str(entry,"streamingServiceUrl")))copy(discoveredBase,str(entry,"streamingServiceUrl"));
+            const bool matches=abya_?!std::strcmp(str(entry,"loginProviderCode"),"ABYA"):
+                !std::strcmp(str(entry,"idpId"),"PDiAhv2kJTFeQ7WOPqiQ2tRZ7lGhR2X11dXvM4TZSxg");
+            if(!matches)continue;
+            const auto* endpoint=str(entry,"streamingServiceUrl");
+            if(abya_) {
+                // Accept only a public HTTPS origin discovered via NVIDIA's TLS-verified directory.
+                // Register that origin with the existing transport allowlist before sending any token.
+                char origin[272];
+                if(*discoveredBase || !*str(entry,"idpId") || !cloudControlOrigin(endpoint,origin,sizeof(origin)))
+                    return failTarget("Invalid or ambiguous ABYA endpoint");
+                const auto length=std::strlen(origin);
+                if(std::strcmp(endpoint,origin) && !(std::strlen(endpoint)==length-1 && !std::strncmp(endpoint,origin,length-1)))
+                    return failTarget("Invalid ABYA endpoint path");
+                if(!trustedCloudUrl(origin) && (!trust_ || !trust_(context_,origin)))
+                    return failTarget("ABYA endpoint is not trusted");
+                copy(discoveredBase,origin);
+            } else {
+                if(trustedCloudUrl(endpoint))copy(discoveredBase,endpoint);
                 break;
             }
         }
     }
-    if(!*discoveredBase)return failTarget("NVIDIA streaming endpoint unavailable");
+    if(!*discoveredBase)return failTarget(abya_?"ABYA streaming endpoint unavailable":"NVIDIA streaming endpoint unavailable");
     auto n=std::strlen(discoveredBase);if(discoveredBase[n-1]!='/'&&n+1<sizeof(discoveredBase)){discoveredBase[n]='/';discoveredBase[n+1]=0;}
     char url[768];std::snprintf(url,sizeof(url),"%sv2/serverInfo",discoveredBase);
     r=request_(context_,"GET",url,nullptr,jwt,device);

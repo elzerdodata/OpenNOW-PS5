@@ -89,6 +89,7 @@ public:
     bool allocationOrigin(const char* jwt,const char* device,char* out,std::size_t capacity) noexcept;
     const char* allocationError() const noexcept {return allocationError_;}
     void reset() noexcept;
+    void selectProvider(bool abya) noexcept;
     bool selectRegion(const char* name) noexcept;
     bool refreshRegions(const char* jwt,const char* device) noexcept;
     // Times one HTTPS request to each discovered region (bounded to about 12 s in total). Returns the number measured.
@@ -135,7 +136,7 @@ private:
     char remoteIds_[32][128]{};
     unsigned remoteCount_=0,pollFailures_=0,resumePolls_=0,unusableReadyPolls_=0;
     unsigned audioCapacity_=2;
-    bool recoveryBlocked_=false,resumePending_=false;
+    bool recoveryBlocked_=false,resumePending_=false,abya_=false;
     std::uint64_t conflictUntil_=0,resumeDeadline_=0,currentNow_=0;
     char browseCursors_[catalogMaxPages][128]{},libraryCursors_[catalogMaxPages][128]{};
     std::uint64_t nextPoll_=0;

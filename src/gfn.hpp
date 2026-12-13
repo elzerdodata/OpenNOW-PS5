@@ -16,6 +16,7 @@ struct View {
     bool profileVerified = false;
     bool sessionSaved = false;
     bool canSignOut = false;
+    bool abya = false;
 };
 struct Response {
     long status = 0;
@@ -31,8 +32,9 @@ class Login {
 public:
     explicit Login(Request request, void* context, const char* sessionPath = nullptr) noexcept
         : request_(request), context_(context), sessionPath_(sessionPath) {}
-    bool restore(char (&deviceId)[37], std::uint64_t now) noexcept;
-    void begin(const char* deviceId, std::uint64_t now) noexcept;
+    // expectedProvider: -1 restores either provider; 0 NVIDIA, 1 ABYA.
+    bool restore(char (&deviceId)[37], std::uint64_t now, int expectedProvider = -1) noexcept;
+    void begin(const char* deviceId, std::uint64_t now, bool abya = false) noexcept;
     void tick(std::uint64_t now) noexcept;
     void tickAsync(std::uint64_t now, Request refreshRequest, void* refreshContext) noexcept;
     void finishAsync(std::uint64_t now) noexcept;
