@@ -126,6 +126,8 @@ opennow::NetworkView publishedNetwork;
 constexpr unsigned audioCapacity=2;
 // One-line stream statistics for the launcher overlay (classic: per second; WebRTC: status).
 char publishedStats[192]{};
+opennow::picture::Metrics publishedPictureMetrics{};
+bool publishedPictureHdr=false;
 pthread_mutex_t viewMutex=PTHREAD_MUTEX_INITIALIZER;
 std::atomic_int command{0};
 opennow::Http* activeHttp=nullptr; // Set before UI loop; lifetime is the process.
@@ -561,7 +563,8 @@ void classicStats(void*,const opennow::classic::stream::LiveStats& s) {
     std::snprintf(line,sizeof(line),"CLASSIC %ux%u %s%s%s %u fps \xC2\xB7 recv %.0f / dec %.0f / shown %.0f fps \xC2\xB7 %.1f Mb/s \xC2\xB7 lost %llu \xC2\xB7 FEC %llu \xC2\xB7 RFI %llu IDR %llu \xC2\xB7 %uch",
         s.width,s.height,s.hevc?"HEVC":"H.264",s.hevc?(s.bitDepth>=10?" 10-bit":" 8-bit"):"",range,s.targetFps,s.receivedFps,s.decodedFps,s.presentedFps,s.kbps/1000.0,
         s.lostFrames,s.fecRepaired,s.rfi,s.idr,s.audioChannels);
-    pthread_mutex_lock(&viewMutex);std::memcpy(publishedStats,line,sizeof(line));pthread_mutex_unlock(&viewMutex);
+    pthread_mutex_lock(&viewMutex);std::memcpy(publishedStats,line,sizeof(line));
+    publishedPictureMetrics={s.pingMs,s.kbps/1000.0,s.presentedFps,static_cast<long long>(s.lostFrames)};publishedPictureHdr=s.hdr==1;pthread_mutex_unlock(&viewMutex);
 }
 // One line per classic run: what was asked, what CloudMatch answered, what was announced and shown.
 void classicHdrResult(const opennow::classic::Result& r) {
@@ -1025,7 +1028,7 @@ void* worker(void*) {
                             env.sink={nullptr,classicSinkStart,classicSinkFrame,classicSinkStats,classicSinkStop,classicSinkAudioStart,classicSinkAudio};
                             classicPlay.settings={classicSettings->controller_left_deadzone,classicSettings->controller_right_deadzone,classicSettings->mouse_sensitivity,store.defaults.swap_cross_circle};
                             env.session={&classicPlay,classicQuitRequested,classicInputReady,classicCollectInput,classicControl,classicStats};
-                            pthread_mutex_lock(&viewMutex);publishedStats[0]=0;pthread_mutex_unlock(&viewMutex);
+                            pthread_mutex_lock(&viewMutex);publishedStats[0]=0;publishedPictureMetrics={};publishedPictureHdr=false;pthread_mutex_unlock(&viewMutex);
                             env.cancelled=classicQuitRequested;env.progress=classicProgress;env.stage=classicStage;
                             env.seatReady=classicSeatReady;env.seatContext=&seatRecord;
                             env.server=classicServer;
@@ -1208,6 +1211,7 @@ void* worker(void*) {
         opennow::Rumble rumble;
         if(stream.takeRumble(rumble))publishedRumble={rumble,now,publishedRumble.revision+1,streamGeneration};
         if(stream.active()) {
+            publishedPictureMetrics={};publishedPictureHdr=media.actualHdr.load();
             std::snprintf(publishedCloud.message,sizeof(publishedCloud.message),"%s",stream.status());
             std::snprintf(publishedStats,sizeof(publishedStats),"WEBRTC %dx%d %s%s %d fps \xC2\xB7 %s",launchSettings.width,launchSettings.height,
                 launchSettings.tenBit()?"HEVC":"H.264",launchSettings.hdr()?" HDR":"",launchSettings.fps,stream.status());
@@ -1354,6 +1358,10 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     opennow::StreamSettings defaults,launch;opennow::ui::SettingsInfo settings;opennow::ui::AudioInfo audio;
     static opennow::NetworkView network;
     static char stats[sizeof(publishedStats)];
+    static opennow::picture::Panel picturePanel;
+    static bool pictureLoaded=false;
+    if(!pictureLoaded){opennow::picture::load(picturePanel,opennow_storage_file("picture.bin"));pictureLoaded=true;}
+    opennow::picture::Metrics pictureMetrics;bool pictureHdr=false;
     unsigned cancelledRegion=0;
     static opennow::ui::HomeTile tile;
     static char tileStep[96];
@@ -1366,6 +1374,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     network=publishedNetwork;askBeforeClose=closeConfirmWanted;
     const bool statsChanged=std::memcmp(stats,publishedStats,sizeof(stats))!=0;
     std::memcpy(stats,publishedStats,sizeof(stats));
+    pictureMetrics=publishedPictureMetrics;pictureHdr=publishedPictureHdr;
     cancelledRegion=supersededRegion;
     rumbleNotice=publishedRumble;rumbleSession=publishedStreamGeneration;
     pthread_mutex_unlock(&viewMutex);
@@ -1396,7 +1405,19 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     touchpadStreaming=streaming;
     suppressed&=data.buttons;
     const bool options=data.buttons&PS5_PAD_BUTTON_OPTIONS;
-    if(streaming&&options&&(pressed&PS5_PAD_BUTTON_TRIANGLE)) {
+    const bool wasPictureOpen=picturePanel.open;
+    if(!streaming||padLost)picturePanel.open=false;
+    const bool pictureChord=streaming&&options&&(pressed&PS5_PAD_BUTTON_DOWN);
+    if(pictureChord){picturePanel.open=!picturePanel.open;keyboard.hide();launcher.active=false;suppressed|=data.buttons;pressed&=~PS5_PAD_BUTTON_DOWN;}
+    else if(picturePanel.open){
+        if(pressed&PS5_PAD_BUTTON_CIRCLE)picturePanel.open=false;
+        if(pressed&PS5_PAD_BUTTON_UP)picturePanel.row=std::max(0,picturePanel.row-1);
+        if(pressed&PS5_PAD_BUTTON_DOWN)picturePanel.row=std::min(11,picturePanel.row+1);
+        if(pressed&PS5_PAD_BUTTON_LEFT)picturePanel.adjust(-1);
+        if(pressed&(PS5_PAD_BUTTON_RIGHT|PS5_PAD_BUTTON_CROSS))picturePanel.adjust(1);
+        if(pressed&PS5_PAD_BUTTON_SQUARE){picturePanel.profile=0;picturePanel.grade={};}
+        suppressed|=data.buttons;pressed&=PS5_PAD_BUTTON_TOUCH_PAD;
+    } else if(streaming&&options&&(pressed&PS5_PAD_BUTTON_TRIANGLE)) {
         if(keyboard.open)keyboard.hide();
         else keyboard.show();
         pressed&=~PS5_PAD_BUTTON_TRIANGLE;
@@ -1424,6 +1445,9 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         if(pressed&PS5_PAD_BUTTON_SQUARE)launcher.cycleSpeed();
         pressed&=PS5_PAD_BUTTON_TOUCH_PAD;
     }
+    if(wasPictureOpen!=picturePanel.open){suppressed|=data.buttons;inputQueue.cancel();sentMouse=0;launcher.reset();physicalKeys.reset();physicalButtons.reset();
+        if(!picturePanel.open&&!opennow::picture::save(picturePanel,opennow_storage_file("picture.bin")))opennow_media_note("Picture settings save failed");}
+    opennow::gpu::setPictureGrade(picturePanel.grade);
     if((typing&&!keyboard.open)||(pointing&&!launcher.active))suppressed|=data.buttons;
     if(padLost||typing!=keyboard.open||pointing!=launcher.active){inputQueue.cancel();sentMouse=0;launcher.reset();physicalKeys.reset();physicalButtons.reset();}
     backHeld=backHeld&&streaming&&!keyboard.open&&(data.buttons&PS5_PAD_BUTTON_SQUARE);
@@ -1434,7 +1458,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     touchBack=touchBack&&touchSelect&&(data.buttons&PS5_PAD_BUTTON_TOUCH_PAD);
     PS5_PadData gamePad=data;
     gamePad.buttons=(data.buttons&~(PS5_PAD_BUTTON_TOUCH_PAD|suppressed))|(backHeld||touchBack?PS5_PAD_BUTTON_TOUCH_PAD:0);
-    if(keyboard.open) {
+    if(keyboard.open||picturePanel.open) {
         gamePad=PS5_PadData{};gamePad.connected=data.connected;
         gamePad.leftStick={128,128};gamePad.rightStick={128,128};
     }
@@ -1474,7 +1498,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
             opennow_classic_note(line);
         }
     }
-    const bool pointerInput=streaming&&inputReady&&!keyboard.open;
+    const bool pointerInput=streaming&&inputReady&&!keyboard.open&&!picturePanel.open;
     PS5_PadData touchData=data;
     if(touchpadSelect&&!launcher.active)touchData.buttons&=~PS5_PAD_BUTTON_TOUCH_PAD;
     const auto motion=touchMouse.update(touchData,pointerInput);
@@ -1506,7 +1530,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         opennow::physical::MouseFrame mouse;
         const bool haveKeys=physicalDevices.readKeyboard(keys);
         const bool haveMouse=physicalDevices.readMouse(mouse);
-        if(streaming&&inputReady) {
+        if(streaming&&inputReady&&!picturePanel.open) {
             if(haveKeys)physicalKeys.update(keys,inputQueue);
             if(haveMouse) {
                 inputQueue.move(mouse.dx,mouse.dy);
@@ -1718,9 +1742,14 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     if(confirmSignOut&&screen!=Screen::settings)confirmSignOut=false;
     // The touchpad notice is drawn by the overlay for a moment after Options + L3.
     const bool touchpadNotice=streaming&&now<touchpadNoticeUntil;
-    const bool overlay=streaming&&(keyboard.open||launcher.active||touchpadNotice);
+    const bool overlay=streaming&&(keyboard.open||launcher.active||touchpadNotice||picturePanel.open||picturePanel.hud());
     static bool previousOverlay=false,previousOverlayReady=false,previousStreaming=false;
-    const bool overlayChanged=overlay&&(input||!previousOverlay||previousOverlayReady!=inputReady||statsChanged);
+    static bool previousPictureOpen=false,previousPictureHud=false,previousPictureHdr=false;
+    static opennow::picture::Metrics previousPictureMetrics;
+    const bool pictureChanged=previousPictureOpen!=picturePanel.open||previousPictureHud!=picturePanel.hud()||previousPictureHdr!=pictureHdr||
+        previousPictureMetrics.ping!=pictureMetrics.ping||previousPictureMetrics.bitrate!=pictureMetrics.bitrate||previousPictureMetrics.fps!=pictureMetrics.fps||previousPictureMetrics.lost!=pictureMetrics.lost;
+    previousPictureOpen=picturePanel.open;previousPictureHud=picturePanel.hud();previousPictureHdr=pictureHdr;previousPictureMetrics=pictureMetrics;
+    const bool overlayChanged=overlay&&(input||!previousOverlay||previousOverlayReady!=inputReady||statsChanged||pictureChanged);
     [[maybe_unused]] const bool overlayClosed=previousOverlay&&!overlay;
     previousOverlay=overlay;previousOverlayReady=inputReady;
     const opennow::ui::Overlay overlayModel{keyboard,launcher.active,launcher.speed,inputReady,network.server,stats,
@@ -1735,6 +1764,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         if(overlay&&(!hardware||overlayChanged)) {
             if(hardware)c.clear(static_cast<ps5::demo::Color>(0));
             opennow::ui::renderOverlay(c,overlayModel);
+            opennow::picture::draw(c,picturePanel,pictureMetrics,hardware&&!pictureHdr);
         }
         return true;
     }
@@ -1742,7 +1772,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     previousStreaming=streaming;
     if(streaming&&previewVideo) {
         previewVideoFrame(c);
-        if(overlay)opennow::ui::renderOverlay(c,overlayModel);
+        if(overlay){opennow::ui::renderOverlay(c,overlayModel);opennow::picture::draw(c,picturePanel,pictureMetrics,true);}
         return true;
     }
 #endif

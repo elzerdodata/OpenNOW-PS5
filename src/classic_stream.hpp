@@ -60,6 +60,7 @@ struct LiveStats {
     double receivedFps=0,decodedFps=0,presentedFps=0;unsigned kbps=0;
     unsigned long long frames=0,lostFrames=0,fecRepaired=0,rfi=0,idr=0;
     unsigned audioChannels=0;
+    double pingMs=-1; // measured STUN round trip to the streaming peer
 };
 // Playable session hooks (all optional; none set = bounded probe).
 struct Session {

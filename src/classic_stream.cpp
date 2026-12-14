@@ -872,6 +872,7 @@ Outcome run(const Context& c,const std::string& describe,const Config& config) {
             live.kbps=static_cast<unsigned>(double(out.bytes-liveBytes)*8/1000/seconds);
             live.frames=out.frames;live.lostFrames=assembler.dropped+assembler.malformed+recovery.gaps;
             live.fecRepaired=assembler.fecRepaired;live.rfi=recovery.rfiSent;live.idr=recovery.idrSent;live.audioChannels=sink.audioChannels;
+            if(rttKnown(t2))live.pingMs=double(*rttUs)/1000.0;
             c.play.stats(c.play.context,live);
             liveFrames=out.frames;liveDecoded=sink.decoded;livePresented=sink.presented;liveBytes=out.bytes;lastLive=t2;
         }

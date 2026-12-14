@@ -3,6 +3,7 @@
 #include "../stream_settings.hpp"
 #include "../hardware_video_contract.hpp"
 #include "../../demo_renderer.hpp"
+#include "../../ui/picture_panel.hpp"
 namespace opennow::gpu {
 // All GL and VideoOut operations belong to the main presentation thread.
 bool initialize() noexcept;
@@ -13,6 +14,7 @@ StreamProfile bestProfile() noexcept;
 bool settingsAvailable(const StreamSettings&) noexcept;
 StreamSettings bestSettings() noexcept;
 std::optional<video::NativeMode> allocationFor(const StreamSettings&) noexcept;
+void setPictureGrade(const picture::Grade&) noexcept;
 bool drawVideo(const video::NativeSurface&,const video::NativeMode&) noexcept;
 void drawInterface(const std::uint32_t*) noexcept;
 bool swap() noexcept;

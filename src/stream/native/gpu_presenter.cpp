@@ -36,6 +36,7 @@ namespace {
 EGLDisplay display=EGL_NO_DISPLAY;EGLContext context=EGL_NO_CONTEXT;EGLSurface window=EGL_NO_SURFACE;
 GLuint program=0,vao=0,uiTexture=0;unsigned width=3840,height=2160,refresh=0;
 bool uiAllocated=false;
+picture::Grade pictureGrade{};
 bool ready=false,hdrScanout=false,videoDrawn=false;
 GLuint retainedFbo=0,retainedTexture=0,overlayTexture=0;
 bool overlayActive=false,overlayDirty=false,releasing=false,retainedValid=false,retainedHdr=false,retainFailed=false;
@@ -52,6 +53,7 @@ const char* fragment=R"(#version 330 core
 in vec2 uv;out vec4 color;
 uniform sampler2D yTex;uniform sampler2D uvTex;
 uniform vec2 crop;uniform int mode;uniform int fullRange;
+uniform vec4 grade;uniform vec2 gradeExtra;uniform int gradeEnabled;
 void main(){
  if(mode==0){color=texture(yTex,uv);return;}
  if(mode==6){color=texelFetch(yTex,ivec2(gl_FragCoord.xy),0);return;}
@@ -76,7 +78,16 @@ void main(){
  y=fullRange==1?raw/1023.0:(raw-64.0)/876.0;c=(chroma-512.0)/(fullRange==1?1023.0:896.0);
  }else{y=fullRange==1?y:(y*255.0-16.0)/219.0;c=(c*255.0-128.0)/(fullRange==1?255.0:224.0);}
 
- rgb=vec3(y+1.5748*c.y,y-0.187324*c.x-0.468124*c.y,y+1.8556*c.x);color=vec4(clamp(rgb,0.0,1.0),1);}
+ rgb=vec3(y+1.5748*c.y,y-0.187324*c.x-0.468124*c.y,y+1.8556*c.x);
+  if(gradeEnabled==1){
+   if(gradeExtra.y>0.0){vec2 stepUV=1.0/vec2(textureSize(yTex,0));vec2 lo=stepUV*0.5,hi=max(lo,crop-lo);float center=texture(yTex,clamp(pos,lo,hi)).r;
+    float neighbors=(texture(yTex,clamp(pos+vec2(stepUV.x,0),lo,hi)).r+texture(yTex,clamp(pos-vec2(stepUV.x,0),lo,hi)).r+texture(yTex,clamp(pos+vec2(0,stepUV.y),lo,hi)).r+texture(yTex,clamp(pos-vec2(0,stepUV.y),lo,hi)).r)*0.25;
+    float scale=mode==3?(fullRange==1?65535.0/1023.0:65535.0/876.0):(fullRange==1?1.0:255.0/219.0);rgb+=clamp((center-neighbors)*scale,-0.15,0.15)*gradeExtra.y;}
+   rgb=(rgb-0.5)*grade.y+0.5+grade.x;
+   float luma=dot(rgb,vec3(0.2126,0.7152,0.0722));rgb=mix(vec3(luma),rgb,grade.z);
+   rgb+=vec3(gradeExtra.x,0,-gradeExtra.x);rgb=pow(clamp(rgb,0.0,1.0),vec3(1.0/grade.w));
+  }
+  color=vec4(clamp(rgb,0.0,1.0),1);}
 })";
 GLuint shader(GLenum type,const char* source){
  auto id=glCreateShader(type);glShaderSource(id,1,&source,nullptr);glCompileShader(id);GLint ok=0;glGetShaderiv(id,GL_COMPILE_STATUS,&ok);
@@ -255,6 +266,7 @@ StreamSettings bestSettings() noexcept{
  }
  return settingsFor(bestProfile());
 }
+void setPictureGrade(const picture::Grade& grade) noexcept{pictureGrade=grade;}
 bool drawVideo(const video::NativeSurface& s,const video::NativeMode& mode) noexcept {
  if(!ready||!s.buffer||!setHdr(mode.hdr))return false;
  const bool retain=overlayActive&&allocateRetained();
@@ -270,6 +282,9 @@ bool drawVideo(const video::NativeSurface& s,const video::NativeMode& mode) noex
   for(unsigned i=0;i<2;++i){glActiveTexture(GL_TEXTURE0+i);glBindTexture(GL_TEXTURE_2D,textures[i]);imageTarget(GL_TEXTURE_2D,images[i]);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);}
   glUniform1i(glGetUniformLocation(program,"yTex"),0);glUniform1i(glGetUniformLocation(program,"uvTex"),1);glUniform1i(glGetUniformLocation(program,"mode"),mode.hdr?2:bytes==2?3:1);
   glUniform1i(glGetUniformLocation(program,"fullRange"),mode.full_range?1:0);
+   glUniform1i(glGetUniformLocation(program,"gradeEnabled"),!mode.hdr&&!(pictureGrade==picture::Grade{})?1:0);
+   glUniform4f(glGetUniformLocation(program,"grade"),pictureGrade.brightness/100.0f,pictureGrade.contrast/100.0f,pictureGrade.saturation/100.0f,pictureGrade.gamma/100.0f);
+   glUniform2f(glGetUniformLocation(program,"gradeExtra"),pictureGrade.warmth/200.0f,pictureGrade.sharpness/50.0f);
   glUniform2f(glGetUniformLocation(program,"crop"),float(mode.visible_width)/s.pitch_components,float(mode.visible_height)/rows);glDrawArrays(GL_TRIANGLES,0,3);glFinish();ok=glGetError()==GL_NO_ERROR;
  }
  if(retain){glBindFramebuffer(GL_FRAMEBUFFER,0);retainedValid=ok;retainedHdr=mode.hdr;}
@@ -359,6 +374,7 @@ bool settingsAvailable(const StreamSettings& settings) noexcept{return validateS
 bool profileAvailable(StreamProfile p) noexcept{return p>=StreamProfile::quality&&p<StreamProfile::count&&settingsAvailable(settingsFor(p));}
 StreamProfile bestProfile() noexcept{return StreamProfile::quality;}
 StreamSettings bestSettings() noexcept{return settingsFor(StreamProfile::quality);}
+void setPictureGrade(const picture::Grade&) noexcept{}
 bool drawVideo(const video::NativeSurface&,const video::NativeMode&) noexcept{return false;}
 void drawInterface(const std::uint32_t*) noexcept{}bool swap() noexcept{return false;}
 void setOverlay(bool,bool) noexcept{}bool overlayPending() noexcept{return false;}bool hasRetainedVideo() noexcept{return false;}
