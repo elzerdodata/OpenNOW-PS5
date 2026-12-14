@@ -52,8 +52,9 @@ inline void draw(ps5::demo::Canvas& c,const Panel& p,const Metrics& m,bool suppo
     using C=ps5::demo::Color;
     constexpr auto white=C::white,gray=static_cast<C>(0xffbbbbbb),green=static_cast<C>(0xff9ce96c),bg=static_cast<C>(0xff171717),focus=static_cast<C>(0xff383838);
     char buf[96];
-    if(p.hud()){
-        c.roundRect(24,24,350,154,12,bg);
+    if(p.hud()&&(p.flags&30)){
+        unsigned rows=0;for(unsigned bit=2;bit<=16;bit*=2)if(p.flags&bit)++rows;
+        c.roundRect(24,24,350,34+rows*30,12,bg);
         unsigned y=36;
         const auto line=[&](const char* label,double v,const char* unit){if(v<0)std::snprintf(buf,sizeof(buf),"%s: --",label);else std::snprintf(buf,sizeof(buf),"%s: %.1f %s",label,v,unit);c.text(38,y,buf,2,white);y+=30;};
         if(p.flags&2)line("PING (RTT)",m.ping,"ms");

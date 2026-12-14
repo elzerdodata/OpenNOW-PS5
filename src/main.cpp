@@ -1211,7 +1211,16 @@ void* worker(void*) {
         opennow::Rumble rumble;
         if(stream.takeRumble(rumble))publishedRumble={rumble,now,publishedRumble.revision+1,streamGeneration};
         if(stream.active()) {
-            publishedPictureMetrics={};publishedPictureHdr=media.actualHdr.load();
+            static std::uint64_t pictureSampleAt=0;static unsigned pictureBytes=0,pictureFrames=0;static unsigned pictureGeneration=0;
+            const unsigned bytes=media.videoBytes.load(),frames=media.presented.load();
+            if(pictureGeneration!=streamGeneration||!pictureSampleAt||now<pictureSampleAt||frames<pictureFrames){
+                pictureGeneration=streamGeneration;pictureSampleAt=now;pictureBytes=bytes;pictureFrames=frames;publishedPictureMetrics={};
+            } else if(now-pictureSampleAt>=1000000){
+                const double seconds=double(now-pictureSampleAt)/1000000.0;
+                publishedPictureMetrics={-1,double(unsigned(bytes-pictureBytes))*8/1000000.0/seconds,double(frames-pictureFrames)/seconds,-1};
+                pictureSampleAt=now;pictureBytes=bytes;pictureFrames=frames;
+            }
+            publishedPictureHdr=media.actualHdr.load();
             std::snprintf(publishedCloud.message,sizeof(publishedCloud.message),"%s",stream.status());
             std::snprintf(publishedStats,sizeof(publishedStats),"WEBRTC %dx%d %s%s %d fps \xC2\xB7 %s",launchSettings.width,launchSettings.height,
                 launchSettings.tenBit()?"HEVC":"H.264",launchSettings.hdr()?" HDR":"",launchSettings.fps,stream.status());
@@ -1408,7 +1417,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     const bool wasPictureOpen=picturePanel.open;
     if(!streaming||padLost)picturePanel.open=false;
     const bool pictureChord=streaming&&options&&(pressed&PS5_PAD_BUTTON_DOWN);
-    if(pictureChord){picturePanel.open=!picturePanel.open;keyboard.hide();launcher.active=false;suppressed|=data.buttons;pressed&=~PS5_PAD_BUTTON_DOWN;}
+    if(pictureChord){picturePanel.open=!picturePanel.open;keyboard.hide();launcher.active=false;suppressed|=data.buttons;pressed&=PS5_PAD_BUTTON_TOUCH_PAD;}
     else if(picturePanel.open){
         if(pressed&PS5_PAD_BUTTON_CIRCLE)picturePanel.open=false;
         if(pressed&PS5_PAD_BUTTON_UP)picturePanel.row=std::max(0,picturePanel.row-1);
@@ -1763,7 +1772,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         if(!media.draw(c,overlayChanged||overlayClosed||pending)&&!pending)return false;
         if(overlay&&(!hardware||overlayChanged)) {
             if(hardware)c.clear(static_cast<ps5::demo::Color>(0));
-            opennow::ui::renderOverlay(c,overlayModel);
+            if(keyboard.open||launcher.active||touchpadNotice)opennow::ui::renderOverlay(c,overlayModel);
             opennow::picture::draw(c,picturePanel,pictureMetrics,hardware&&!pictureHdr);
         }
         return true;
@@ -1772,7 +1781,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     previousStreaming=streaming;
     if(streaming&&previewVideo) {
         previewVideoFrame(c);
-        if(overlay){opennow::ui::renderOverlay(c,overlayModel);opennow::picture::draw(c,picturePanel,pictureMetrics,true);}
+        if(overlay){if(keyboard.open||launcher.active||touchpadNotice)opennow::ui::renderOverlay(c,overlayModel);opennow::picture::draw(c,picturePanel,pictureMetrics,true);}
         return true;
     }
 #endif

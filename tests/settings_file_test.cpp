@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "settings_file.hpp"
+#include "ui/picture_panel.hpp"
 #include <cassert>
 #include <algorithm>
 #include <cstdio>
@@ -477,6 +478,18 @@ int main() {
 #endif
     assert(readRaw(account)==Bytes({'t','o','k','e','n'}));
     assert(::unlink(account.c_str())==0);
+    {
+        const auto picturePath=std::string(root)+"/picture.bin";
+        picture::Panel panel;assert(!panel.hud()&&panel.profile==0&&panel.grade==picture::Grade{});
+        panel.adjust(1);assert(panel.profile==1&&panel.grade==picture::presets[1]);
+        panel.row=1;panel.adjust(1);assert(panel.profile==6&&panel.grade.brightness==-1);
+        panel.row=7;panel.adjust(1);assert(panel.hud());
+        assert(picture::save(panel,picturePath.c_str()));
+        picture::Panel restored;picture::load(restored,picturePath.c_str());
+        assert(restored.grade==panel.grade&&restored.profile==panel.profile&&restored.flags==panel.flags);
+        writeRaw(picturePath,{'b','a','d'});picture::Panel invalid;picture::load(invalid,picturePath.c_str());assert(invalid.profile==0&&!invalid.hud());
+        assert(::unlink(picturePath.c_str())==0);
+    }
     assert(::rmdir(root)==0);
     std::puts("V1-V5 migration, V6 Cross/Circle swap, V8 touchpad click, region preferences, corruption, atomic saves and account isolation passed");
 }
