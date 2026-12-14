@@ -439,7 +439,7 @@ bool Cloud::connect(const char* jwt,const char* device,CloudView& target,bool re
     {
         Json j(r);
         const cJSON* entry;cJSON_ArrayForEach(entry,obj(obj(j.p,"gfnServiceInfo"),"gfnServiceEndpoints")) {
-            const bool matches=abya_?!std::strcmp(str(entry,"loginProviderCode"),"ABYA"):
+            const bool matches=abya_?!std::strcmp(str(entry,"loginProviderCode"),"ABY"):
                 !std::strcmp(str(entry,"idpId"),"PDiAhv2kJTFeQ7WOPqiQ2tRZ7lGhR2X11dXvM4TZSxg");
             if(!matches)continue;
             const auto* endpoint=str(entry,"streamingServiceUrl");

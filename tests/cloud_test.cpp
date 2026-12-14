@@ -603,7 +603,7 @@ static void queueAdTests() {
  assert(client.stop("fixture-jwt","fixture-device"));
 }
 static void allianceRoutingTests() {
- Mock m; m.directory=R"({"gfnServiceInfo":{"gfnServiceEndpoints":[{"idpId":"PDiAhv2kJTFeQ7WOPqiQ2tRZ7lGhR2X11dXvM4TZSxg","streamingServiceUrl":"https://test.geforcenow.com/"},{"loginProviderCode":"ABYA","idpId":"fixture","streamingServiceUrl":"https://partner.example.com/"}]}})";
+ Mock m; m.directory=R"({"gfnServiceInfo":{"gfnServiceEndpoints":[{"idpId":"PDiAhv2kJTFeQ7WOPqiQ2tRZ7lGhR2X11dXvM4TZSxg","streamingServiceUrl":"https://test.geforcenow.com/"},{"loginProviderCode":"ABY","loginProvider":"Abya","loginProviderDisplayName":"ABYA","idpId":"fixture","streamingServiceUrl":"https://partner.example.com/"}]}})";
  Cloud client(request,&m,trust);client.selectProvider(true);client.load("fixture-jwt","fixture-device");
  assert(client.view().state==CloudState::catalog && m.urls.size()>=2 && m.urls[1]=="https://partner.example.com/v2/serverInfo");
  assert(!m.trusted.empty() && m.trusted[0]=="https://partner.example.com/");
@@ -612,7 +612,7 @@ static void allianceRoutingTests() {
  Mock missing;missing.directory=R"({"gfnServiceInfo":{"gfnServiceEndpoints":[]}})";
  Cloud noProvider(request,&missing,trust);noProvider.selectProvider(true);noProvider.load("fixture-jwt","fixture-device");
  assert(noProvider.view().state==CloudState::failed && missing.urls.size()==1);
- Mock invalid;invalid.directory=R"({"gfnServiceInfo":{"gfnServiceEndpoints":[{"loginProviderCode":"ABYA","idpId":"fixture","streamingServiceUrl":"https://127.0.0.1/"}]}})";
+ Mock invalid;invalid.directory=R"({"gfnServiceInfo":{"gfnServiceEndpoints":[{"loginProviderCode":"ABY","loginProvider":"Abya","loginProviderDisplayName":"ABYA","idpId":"fixture","streamingServiceUrl":"https://127.0.0.1/"}]}})";
  Cloud blocked(request,&invalid,trust);blocked.selectProvider(true);blocked.load("fixture-jwt","fixture-device");
  assert(blocked.view().state==CloudState::failed && invalid.urls.size()==1 && invalid.trusted.empty());
 }

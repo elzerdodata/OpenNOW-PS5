@@ -48,7 +48,7 @@ struct AllianceFake {
     }
 };
 static void allianceTests() {
-    const char* directory=R"({"gfnServiceInfo":{"gfnServiceEndpoints":[{"loginProviderCode":"NVIDIA","idpId":"global"},{"loginProviderCode":"ABYA","idpId":"fixture+partner"}]}})";
+    const char* directory=R"({"gfnServiceInfo":{"gfnServiceEndpoints":[{"loginProviderCode":"NVIDIA","idpId":"global"},{"loginProviderCode":"ABY","loginProvider":"Abya","loginProviderDisplayName":"ABYA","idpId":"fixture+partner"}]}})";
     AllianceFake f{directory}; opennow::Login login(AllianceFake::request,&f);
     login.begin("device",100,true);
     assert(login.view().state==opennow::State::waiting && login.view().abya && f.calls==2);

@@ -232,7 +232,8 @@ void Login::begin(const char* deviceId, std::uint64_t now, bool abya) noexcept {
         const cJSON* entry;
         bool found = false;
         cJSON_ArrayForEach(entry,endpoints) {
-            if (std::strcmp(string(const_cast<cJSON*>(entry),"loginProviderCode"),"ABYA")) continue;
+            // NVIDIA directory uses ABY as the provider code and ABYA as its display name.
+            if (std::strcmp(string(const_cast<cJSON*>(entry),"loginProviderCode"),"ABY")) continue;
             if (found || !copy(selectedId,string(const_cast<cJSON*>(entry),"idpId"))) {
                 fail("Invalid or ambiguous ABYA provider"); return;
             }
