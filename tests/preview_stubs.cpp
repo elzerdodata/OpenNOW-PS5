@@ -18,10 +18,12 @@ int scePadReadState(int,PS5_PadData* data) {
 }
 int scePadSetVibration(int,const PS5_PadVibration*) {return 0;}
 int scePadSetVibrationMode(int,int) {return 0;}
+void opennow_media_note(const char*) {}
 void opennow_classic_note(const char*) {}
 unsigned long long sceKernelGetProcessTime() {return previewTimeUs;}
 }
 namespace opennow::gpu {
+void setPictureGrade(const picture::Grade&) noexcept {}
 bool settingsAvailable(const StreamSettings& settings) noexcept {
     return validateSettings(settings)==SettingsError::none&&!(settings.hdr()&&settings.fps>90);
 }

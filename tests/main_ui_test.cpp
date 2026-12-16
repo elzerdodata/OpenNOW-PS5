@@ -20,6 +20,7 @@ int scePadOpen(int,int,int,void*) {return 1;}
 int scePadReadState(int,PS5_PadData* data) {data->connected=testConnected;data->buttons=testButtons;data->touch=testTouch;data->leftStick={128,128};data->rightStick=testRightStick;data->analogButtons=testTriggers;return 0;}
 int scePadSetVibration(int,const PS5_PadVibration* value) {testMotors=*value;return 0;}
 int scePadSetVibrationMode(int,int mode) {testVibrationMode=mode;++testVibrationModeCalls;return mode==3?testVibrationModeRc:0;}
+void opennow_media_note(const char*) {}
 void opennow_classic_note(const char* line) {testNotes.emplace_back(line);}
 unsigned long long testNow=1000000;
 unsigned long long sceKernelGetProcessTime() {testNow+=16000;return testNow;}
@@ -28,6 +29,7 @@ opennow::Http::Http() noexcept=default;
 opennow::Http::~Http()=default;
 namespace { bool testHardware=false; }
 namespace opennow::gpu {
+void setPictureGrade(const picture::Grade&) noexcept {}
 bool settingsAvailable(const StreamSettings& settings) noexcept {
     return validateSettings(settings)==SettingsError::none&&(!settings.hardware()||(testHardware&&!(settings.hdr()&&settings.fps>90)));
 }
