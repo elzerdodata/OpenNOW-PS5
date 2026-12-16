@@ -10,6 +10,9 @@
 namespace {
 std::vector<opennow::video::VideoRect> viewports;
 float clearAlpha=0,cropX=0,cropY=0;
+std::array<float,4> gradeUniform{};
+std::array<float,2> gradeExtraUniform{};
+int gradeEnabled=-1;
 unsigned clears=0,draws=0,swaps=0,uploads=0;
 GLuint nextName=1,boundFbo=0;
 GLenum fboStatus=GL_FRAMEBUFFER_COMPLETE;
@@ -49,9 +52,22 @@ void glClear(GLbitfield mask) {assert(mask==GL_COLOR_BUFFER_BIT);drawn.push_back
 void glActiveTexture(GLenum) {}
 void glBindTexture(GLenum,GLuint) {}
 void glTexParameteri(GLenum,GLenum,GLint) {}
-GLint glGetUniformLocation(GLuint,const GLchar* name) {return !std::strcmp(name,"crop")?1:!std::strcmp(name,"mode")?2:0;}
-void glUniform1i(GLint location,GLint value) {if(location==2)shaderMode=value;}
-void glUniform2f(GLint location,GLfloat x,GLfloat y) {assert(location==1);cropX=x;cropY=y;}
+GLint glGetUniformLocation(GLuint,const GLchar* name) {
+    if(!std::strcmp(name,"crop"))return 1;
+    if(!std::strcmp(name,"mode"))return 2;
+    if(!std::strcmp(name,"gradeEnabled"))return 3;
+    if(!std::strcmp(name,"grade"))return 4;
+    if(!std::strcmp(name,"gradeExtra"))return 5;
+    return 0;
+}
+void glUniform1i(GLint location,GLint value) {if(location==2)shaderMode=value;else if(location==3)gradeEnabled=value;}
+void glUniform2f(GLint location,GLfloat x,GLfloat y) {
+    if(location==1){cropX=x;cropY=y;}
+    else {assert(location==5);gradeExtraUniform={x,y};}
+}
+void glUniform4f(GLint location,GLfloat x,GLfloat y,GLfloat z,GLfloat w) {
+    assert(location==4);gradeUniform={x,y,z,w};
+}
 void glDrawArrays(GLenum mode,GLint first,GLsizei count) {assert(mode==GL_TRIANGLES&&first==0&&count==3);++draws;drawn.push_back({shaderMode,boundFbo});}
 GLenum glGetError() {return GL_NO_ERROR;}
 void glTexImage2D(GLenum,GLint,GLint,GLsizei,GLsizei,GLint,GLenum,GLenum,const void* data) {if(data)++uploads;}
@@ -160,8 +176,22 @@ int main() {
    assert(clears==previousClears+1&&draws==previousDraws+1);
    assert(clearAlpha==(mode.hdr?192.0f/255.0f:1.0f));
    assert(cropX==float(mode.visible_width)/surface.pitch_components&&cropY==float(mode.visible_height)/surface.height);
+   assert(gradeEnabled==0);
+   assert((gradeUniform==std::array<float,4>{0,1,1,1}));
   }
  }
+ // Non-neutral settings reach the SDR shader, but cannot alter HDR output.
+ gpu::setPictureGrade({10,120,80,110,20,25});
+ for(const auto codec:{NativeCodec::h264,NativeCodec::hevc_main10_sdr,NativeCodec::hevc_main10}){
+   const auto mode=*nativeMode(codec,1920,1080,60);
+   const unsigned bytes=mode.storage==SampleStorage::low_aligned_10bit?2:1;
+   const NativeSurface surface{pixels.data(),pixels.size(),1920,mode.coded_height,mode.pitch_components,mode.pitch_components*bytes,mode.codec_type,1};
+   assert(gpu::drawVideo(surface,mode));
+   assert(gradeEnabled==(mode.hdr?0:1));
+   assert((gradeUniform==std::array<float,4>{0.1f,1.2f,0.8f,1.1f}));
+   assert((gradeExtraUniform==std::array<float,2>{0.1f,0.5f}));
+ }
+ gpu::setPictureGrade({});
  viewports.clear();std::uint32_t pixel=0;
  gpu::drawInterface(&pixel);
  assert((viewports==std::vector<VideoRect>{{0,0,3840,2160}}));
